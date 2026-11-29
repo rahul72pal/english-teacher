@@ -1,6 +1,7 @@
 import asyncio
 import logging
 
+import certifi
 from pymongo import AsyncMongoClient
 from app.core.config import settings
 
@@ -15,7 +16,11 @@ class Database:
 
     @classmethod
     async def connect(cls):
-        cls.client = AsyncMongoClient(settings.MONGODB_URL)
+        extra_kwargs = {}
+        if "mongodb+srv://" in settings.MONGODB_URL or "tls=true" in settings.MONGODB_URL.lower():
+            extra_kwargs["tlsCAFile"] = certifi.where()
+
+        cls.client = AsyncMongoClient(settings.MONGODB_URL, **extra_kwargs)
 
         await cls.client.admin.command("ping")
 
