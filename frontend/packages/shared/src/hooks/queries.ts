@@ -1,6 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, studentTestsApi, type AttemptDetail, type AttemptResult, type ClassroomStudentView, type StudentPerformance, type StudentTest } from "../index";
+import {
+  api,
+  studentTestsApi,
+  teacherResultsApi,
+  type AttemptDetail,
+  type AttemptResult,
+  type ClassroomStudentView,
+  type StudentPerformance,
+  type StudentTest,
+  type TeacherResultDetail,
+  type TeacherResultRow,
+  type TeacherStudentDetail,
+  type TeacherStudentItem,
+  type TeacherStudentResultRow,
+  type TestEnrolledStudent,
+  type TestResultsStats,
+} from "../index";
 
 // ---------- server state via TanStack Query (FastAPI is the source of truth) ----------
 
@@ -55,5 +71,39 @@ export function useSubmitAttempt(token: string) {
       queryClient.invalidateQueries({ queryKey: ["student-results"] });
       queryClient.invalidateQueries({ queryKey: ["student-performance"] });
     },
+  });
+}
+
+// ---------- Teacher Query Hooks ----------
+
+export function useTeacherStudents(token: string, classroomId?: string, search?: string) {
+  return useQuery<{ success: boolean; students: TeacherStudentItem[] }>({
+    queryKey: ["teacher-students", classroomId || "all", search || ""],
+    queryFn: () => teacherResultsApi.listStudents(token, classroomId, search),
+    enabled: !!token,
+  });
+}
+
+export function useTeacherStudent(token: string, studentId: string | null) {
+  return useQuery<{ success: boolean; student: TeacherStudentDetail }>({
+    queryKey: ["teacher-student", studentId],
+    queryFn: () => teacherResultsApi.getStudent(token, studentId!),
+    enabled: !!token && !!studentId,
+  });
+}
+
+export function useTeacherStudentResults(token: string, studentId: string | null) {
+  return useQuery<{ success: boolean; results: TeacherStudentResultRow[] }>({
+    queryKey: ["teacher-student-results", studentId],
+    queryFn: () => teacherResultsApi.getStudentResults(token, studentId!),
+    enabled: !!token && !!studentId,
+  });
+}
+
+export function useTeacherTestResults(token: string, testId: string | null) {
+  return useQuery<{ stats: TestResultsStats; results: TeacherResultRow[]; enrolled_students?: TestEnrolledStudent[] }>({
+    queryKey: ["teacher-test-results", testId],
+    queryFn: () => teacherResultsApi.testResults(token, testId!),
+    enabled: !!token && !!testId,
   });
 }

@@ -36,6 +36,7 @@ type Props = {
   role: Role;
   session: Session;
   onNavigateToTests?: (classroomId?: string) => void;
+  onNavigateToStudents?: (classroomId?: string) => void;
 };
 
 const TOP_HEADER_PADDING =
@@ -45,7 +46,12 @@ const TOP_HEADER_PADDING =
     ? StatusBar.currentHeight + 12
     : 44;
 
-export default function ClassroomsTab({ role, session, onNavigateToTests }: Props) {
+export default function ClassroomsTab({
+  role,
+  session,
+  onNavigateToTests,
+  onNavigateToStudents,
+}: Props) {
   const theme = themes[role];
   const [classrooms, setClassrooms] = useState<
     (ClassroomTeacherView | ClassroomStudentView)[]
@@ -96,6 +102,7 @@ export default function ClassroomsTab({ role, session, onNavigateToTests }: Prop
         session={session}
         classroom={teacherDetail}
         onNavigateToTests={onNavigateToTests}
+        onNavigateToStudents={onNavigateToStudents}
         onBack={() => {
           setDetailId(null);
           load();
@@ -322,11 +329,13 @@ function ClassroomDetail({
   session,
   classroom,
   onNavigateToTests,
+  onNavigateToStudents,
   onBack,
 }: {
   session: Session;
   classroom: ClassroomTeacherView;
   onNavigateToTests?: (classroomId?: string) => void;
+  onNavigateToStudents?: (classroomId?: string) => void;
   onBack: () => void;
 }) {
   const theme = themes.teacher;
@@ -497,7 +506,14 @@ function ClassroomDetail({
               </View>
 
               {/* students */}
-              <Text style={[styles.sectionTitle, { color: theme.text }]}>Enrolled students</Text>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 16, marginBottom: 8 }}>
+                <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 0, marginBottom: 0 }]}>Enrolled students ({students.length})</Text>
+                {onNavigateToStudents && (
+                  <TouchableOpacity onPress={() => onNavigateToStudents(classroom.id)}>
+                    <Text style={{ color: theme.accent, fontSize: 13, fontWeight: "700" }}>View Students Tab →</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
               {students.length === 0 ? (
                 <Text style={{ color: theme.subtext, marginBottom: 12 }}>
                   No students enrolled yet. Share the join code.

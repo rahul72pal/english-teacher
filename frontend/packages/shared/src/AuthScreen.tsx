@@ -35,6 +35,7 @@ export default function AuthScreen({ role, onAuthed }: Props) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,14 +120,28 @@ export default function AuthScreen({ role, onAuthed }: Props) {
             value={email}
             onChangeText={setEmail}
           />
-          <TextInput
-            style={[styles.input, { color: theme.text, borderColor: theme.border }]}
-            placeholder="Password"
-            placeholderTextColor={theme.subtext}
-            secureTextEntry
-            value={password}
-            onChangeText={setPassword}
-          />
+          <View style={[styles.passwordContainer, { borderColor: theme.border }]}>
+            <TextInput
+              style={[styles.passwordInput, { color: theme.text }]}
+              placeholder="Password"
+              placeholderTextColor={theme.subtext}
+              secureTextEntry={!showPassword}
+              value={password}
+              onChangeText={setPassword}
+            />
+            <TouchableOpacity
+              onPress={() => setShowPassword((prev) => !prev)}
+              style={styles.eyeButton}
+              accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+              accessibilityRole="button"
+            >
+              <Ionicons
+                name={showPassword ? "eye-off-outline" : "eye-outline"}
+                size={20}
+                color={theme.subtext}
+              />
+            </TouchableOpacity>
+          </View>
 
           {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
 
@@ -148,6 +163,7 @@ export default function AuthScreen({ role, onAuthed }: Props) {
             onPress={() => {
               setMode(mode === "login" ? "signup" : "login");
               setError(null);
+              setShowPassword(false);
             }}
             style={styles.switch}
           >
@@ -233,6 +249,25 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     marginBottom: 12,
+  },
+  passwordContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 10,
+    marginBottom: 12,
+  },
+  passwordInput: {
+    flex: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+  },
+  eyeButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    justifyContent: "center",
+    alignItems: "center",
   },
   button: { borderRadius: 10, paddingVertical: 14, alignItems: "center", marginTop: 4 },
   buttonText: { color: "#fff", fontWeight: "700", fontSize: 16 },

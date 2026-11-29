@@ -114,7 +114,56 @@ async def list_test_results(database, teacher_id: str, test_id: str) -> dict | N
         ) if results else 0.0,
     }
     rows.sort(key=lambda r: (-r["percentage"], r["student_name"]))
-    return {"test": test, "results": rows, "stats": stats}
+
+    all_attempts = await database.test_attempts.find({"test_id": test_id}).to_list(length=500)
+    student_attempt_map = {a["student_id"]: a for a in all_attempts}
+    student_result_map = {r["student_id"]: r for r in results}
+
+    enrolled_students = []
+    seen_student_ids = set()
+    for e in enrolled:
+        sid = str(e.get("student_id"))
+        if sid in seen_student_ids:
+            continue
+        seen_student_ids.add(sid)
+        user_info = next((u for u in students if str(u["_id"]) == sid), None)
+        r = student_result_map.get(sid)
+        att = student_attempt_map.get(sid)
+
+        if r:
+            att_status = "Submitted"
+            eval_status = "Evaluated" if r.get("review_status") in ("reviewed", "published") else "Pending Evaluation"
+            score_str = f"{r.get('obtained_marks', 0)}/{r.get('total_marks', test.get('total_marks', 0))}"
+            pct = r.get("percentage", 0.0)
+            res_id = str(r["_id"])
+        elif att and att.get("status") == "in_progress":
+            att_status = "In Progress"
+            eval_status = "-"
+            score_str = "-"
+            pct = None
+            res_id = None
+        else:
+            att_status = "Not Attempted"
+            eval_status = "-"
+            score_str = "-"
+            pct = None
+            res_id = None
+
+        enrolled_students.append({
+            "student_id": sid,
+            "student_name": (user_info or {}).get("name", "Unknown student"),
+            "student_email": (user_info or {}).get("email", ""),
+            "attempt_status": att_status,
+            "evaluation_status": eval_status,
+            "score": score_str,
+            "percentage": pct,
+            "passed": r.get("passed") if r else None,
+            "result_id": res_id,
+            "submitted_at": _iso((att or {}).get("submitted_at") or (r or {}).get("submitted_at")),
+        })
+    enrolled_students.sort(key=lambda s: (0 if s["attempt_status"] == "Submitted" else 1 if s["attempt_status"] == "In Progress" else 2, s["student_name"]))
+
+    return {"test": test, "results": rows, "stats": stats, "enrolled_students": enrolled_students}
 
 
 async def get_result_detail(database, teacher_id: str, result_id: str) -> dict | None:
@@ -380,3 +429,192 @@ async def student_performance_for_teacher(database, teacher_id: str, student_id:
     # reuse the exact same performance computation as the student module
     from app.services.performance_service import get_performance
     return await get_performance(database, student_id)
+
+
+async def publish_result(database, teacher_id: str, result_id: str) -> dict | None:
+    """Publish a finalized result so it is visible to students with approved scores."""
+    return await finalize_result(database, teacher_id, result_id)
+
+
+async def list_teacher_students(
+    database, teacher_id: str, classroom_id: str | None = None, search: str | None = None
+) -> list[dict]:
+    """List all students enrolled across classrooms owned by this teacher."""
+    classroom_query: dict = {"teacher_id": teacher_id}
+    if classroom_id and ObjectId.is_valid(classroom_id):
+        classroom_query["_id"] = ObjectId(classroom_id)
+    classrooms = await database.classrooms.find(classroom_query).to_list(length=500)
+    if not classrooms:
+        return []
+
+    c_map = {str(c["_id"]): c.get("name", "") for c in classrooms}
+    c_ids = list(c_map.keys())
+
+    enrollments = await database.enrollments.find({"classroom_id": {"$in": c_ids}}).to_list(length=2000)
+    if not enrollments:
+        return []
+
+    student_classrooms: dict[str, list[dict]] = {}
+    student_active_status: dict[str, bool] = {}
+    student_joined_dates: dict[str, datetime] = {}
+    for e in enrollments:
+        sid = str(e.get("student_id"))
+        cid = str(e.get("classroom_id"))
+        if sid not in student_classrooms:
+            student_classrooms[sid] = []
+            student_active_status[sid] = False
+        student_classrooms[sid].append({"id": cid, "name": c_map.get(cid, "")})
+        if e.get("status") == "active":
+            student_active_status[sid] = True
+        joined = e.get("joined_at")
+        if joined and (sid not in student_joined_dates or joined > student_joined_dates[sid]):
+            student_joined_dates[sid] = joined
+
+    s_ids = [ObjectId(sid) for sid in student_classrooms.keys() if ObjectId.is_valid(sid)]
+    users = await database.users.find({"_id": {"$in": s_ids}}).to_list(length=2000)
+    user_map = {str(u["_id"]): u for u in users}
+
+    tests = await database.tests.find({"teacher_id": teacher_id}).to_list(length=1000)
+    test_ids = [str(t["_id"]) for t in tests]
+    results = await database.test_results.find({
+        "student_id": {"$in": list(student_classrooms.keys())},
+        "test_id": {"$in": test_ids},
+    }).to_list(length=5000)
+
+    student_results: dict[str, list[dict]] = {}
+    for r in results:
+        student_results.setdefault(r["student_id"], []).append(r)
+
+    out = []
+    search_lower = search.lower().strip() if search else None
+    for sid, c_list in student_classrooms.items():
+        u = user_map.get(sid, {})
+        name = u.get("name", "Student")
+        email = u.get("email", "")
+        if search_lower:
+            if search_lower not in name.lower() and search_lower not in email.lower():
+                continue
+
+        res_list = student_results.get(sid, [])
+        tests_attempted = len(res_list)
+        pcts = [r.get("percentage", 0.0) for r in res_list if r.get("percentage") is not None]
+        avg_pct = round(sum(pcts) / len(pcts), 1) if pcts else 0.0
+        primary_cname = c_list[0]["name"] if c_list else ""
+        primary_cid = c_list[0]["id"] if c_list else ""
+
+        out.append({
+            "student_id": sid,
+            "name": name,
+            "email": email,
+            "avatar": u.get("avatar") or u.get("profile_image"),
+            "classroom_id": primary_cid,
+            "classroom_name": primary_cname,
+            "classrooms": c_list,
+            "tests_attempted": tests_attempted,
+            "average_percentage": avg_pct,
+            "is_active": student_active_status.get(sid, True),
+            "joined_at": _iso(student_joined_dates.get(sid)),
+        })
+
+    out.sort(key=lambda s: s["name"].lower())
+    return out
+
+
+async def get_teacher_student_detail(database, teacher_id: str, student_id: str) -> dict | None:
+    """Individual student profile + summary metrics for teacher view."""
+    classrooms = await database.classrooms.find({"teacher_id": teacher_id}).to_list(length=500)
+    c_map = {str(c["_id"]): c.get("name", "") for c in classrooms}
+    c_ids = list(c_map.keys())
+
+    enrollments = await database.enrollments.find(
+        {"student_id": student_id, "classroom_id": {"$in": c_ids}}
+    ).to_list(length=100)
+    if not enrollments:
+        return None
+
+    user = None
+    if ObjectId.is_valid(student_id):
+        user = await database.users.find_one({"_id": ObjectId(student_id)})
+
+    enrolled_c = [
+        {"id": str(e["classroom_id"]), "name": c_map.get(str(e["classroom_id"]), "")}
+        for e in enrollments
+    ]
+
+    tests = await database.tests.find({"teacher_id": teacher_id}).to_list(length=1000)
+    test_ids = [str(t["_id"]) for t in tests]
+    results = await database.test_results.find(
+        {"student_id": student_id, "test_id": {"$in": test_ids}}
+    ).to_list(length=500)
+
+    pcts = [r.get("percentage", 0.0) for r in results if r.get("percentage") is not None]
+    avg_pct = round(sum(pcts) / len(pcts), 1) if pcts else 0.0
+    passed_count = sum(1 for r in results if r.get("passed"))
+    failed_count = sum(1 for r in results if not r.get("passed"))
+
+    return {
+        "student_id": student_id,
+        "name": (user or {}).get("name", "Student"),
+        "email": (user or {}).get("email", ""),
+        "avatar": (user or {}).get("avatar") or (user or {}).get("profile_image"),
+        "classrooms": enrolled_c,
+        "total_tests_attempted": len(results),
+        "average_score": avg_pct,
+        "passed_count": passed_count,
+        "failed_count": failed_count,
+    }
+
+
+async def list_teacher_student_results(
+    database, teacher_id: str, student_id: str
+) -> list[dict] | None:
+    """Test-wise result history for a student across this teacher's tests."""
+    classrooms = await database.classrooms.find({"teacher_id": teacher_id}).to_list(length=500)
+    c_map = {str(c["_id"]): c.get("name", "") for c in classrooms}
+    c_ids = list(c_map.keys())
+
+    enrollments = await database.enrollments.find(
+        {"student_id": student_id, "classroom_id": {"$in": c_ids}}
+    ).to_list(length=100)
+    if not enrollments:
+        return None
+
+    tests = await database.tests.find({"teacher_id": teacher_id}).to_list(length=1000)
+    test_map = {str(t["_id"]): t for t in tests}
+
+    results = await database.test_results.find(
+        {"student_id": student_id, "test_id": {"$in": list(test_map.keys())}}
+    ).sort("submitted_at", -1).to_list(length=500)
+
+    attempts = await database.test_attempts.find(
+        {"student_id": student_id, "test_id": {"$in": list(test_map.keys())}}
+    ).to_list(length=500)
+    attempt_map = {
+        a.get("attempt_id") if "attempt_id" in a else str(a["_id"]): a for a in attempts
+    }
+
+    out = []
+    for r in results:
+        t = test_map.get(r["test_id"], {})
+        cid = t.get("classroom_id", "")
+        cname = c_map.get(cid, "")
+        passed = r.get("passed", False)
+        att = attempt_map.get(r.get("attempt_id"))
+        out.append({
+            "result_id": str(r["_id"]),
+            "attempt_id": r.get("attempt_id"),
+            "test_id": r["test_id"],
+            "test_title": t.get("title", "Test"),
+            "classroom_id": cid,
+            "classroom_name": cname,
+            "total_marks": r.get("total_marks", 0),
+            "obtained_marks": r.get("obtained_marks", 0),
+            "percentage": r.get("percentage", 0.0),
+            "passed": passed,
+            "status": "Passed" if passed else "Failed",
+            "evaluation_status": r.get("evaluation_status", "completed"),
+            "review_status": r.get("review_status", "pending"),
+            "submitted_at": _iso((att or {}).get("submitted_at") or r.get("submitted_at")),
+        })
+
+    return out

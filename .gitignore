@@ -22,3 +22,7 @@ frontend/**/.env
 frontend/**/.env.local
 frontend/**/.expo/
 .expo/
+
+# Agent skills and configurations
+.agents/
+.agent/

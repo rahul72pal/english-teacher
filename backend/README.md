@@ -100,6 +100,7 @@ Run the worker:
 ```bash
 cd backend
 uv run celery -A app.workers.celery_app worker --loglevel=info
+python -m celery -A app.workers.celery_app worker --loglevel=info -P solo
 ```
 
 If `CELERY_ENABLED=false` (or the broker is down) uploads are processed inline.

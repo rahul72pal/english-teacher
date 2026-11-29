@@ -1,32 +1,8 @@
 import { Platform } from "react-native";
 
+declare const process: { env: Record<string, string | undefined> };
+
 // Shared types between the student and teacher apps, mirroring the FastAPI backend.
-
-export interface Student {
-  id: number;
-  name: string;
-  email: string;
-  level: string;
-  created_at: string;
-}
-
-export interface Teacher {
-  id: number;
-  name: string;
-  email: string;
-  specialty: string;
-  created_at: string;
-}
-
-export interface Lesson {
-  id: number;
-  title: string;
-  lesson_date: string | null;
-  completed: boolean;
-  student_id: number;
-  teacher_id: number;
-  created_at: string;
-}
 
 export type Role = "teacher" | "student";
 
@@ -405,7 +381,12 @@ async function request<T>(path: string, init?: RequestInit, token?: string): Pro
   if (!res.ok) {
     let detail = await res.text();
     try {
-      detail = JSON.parse(detail).detail ?? detail;
+      const parsed = JSON.parse(detail);
+      if (Array.isArray(parsed.detail)) {
+        detail = parsed.detail.map((d: any) => d.msg ? `${d.loc ? d.loc.join('.') + ': ' : ''}${d.msg}` : JSON.stringify(d)).join("; ");
+      } else if (parsed.detail) {
+        detail = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail);
+      }
     } catch {}
     throw new Error(detail || `API error ${res.status}`);
   }
@@ -598,9 +579,65 @@ export interface ClassroomPerformance {
   chapter_performance: { chapter_id: string; chapter: string; average_percentage: number }[];
 }
 
+export interface TestEnrolledStudent {
+  student_id: string;
+  student_name: string;
+  student_email: string;
+  attempt_status: "Submitted" | "In Progress" | "Not Attempted";
+  evaluation_status: string;
+  score: string;
+  percentage: number | null;
+  passed: boolean | null;
+  result_id: string | null;
+  submitted_at: string | null;
+}
+
+export interface TeacherStudentItem {
+  student_id: string;
+  name: string;
+  email: string;
+  avatar?: string | null;
+  classroom_id: string;
+  classroom_name: string;
+  classrooms: { id: string; name: string }[];
+  tests_attempted: number;
+  average_percentage: number;
+  is_active: boolean;
+  joined_at?: string | null;
+}
+
+export interface TeacherStudentDetail {
+  student_id: string;
+  name: string;
+  email: string;
+  avatar?: string | null;
+  classrooms: { id: string; name: string }[];
+  total_tests_attempted: number;
+  average_score: number;
+  passed_count: number;
+  failed_count: number;
+}
+
+export interface TeacherStudentResultRow {
+  result_id: string;
+  attempt_id: string;
+  test_id: string;
+  test_title: string;
+  classroom_id: string;
+  classroom_name: string;
+  total_marks: number;
+  obtained_marks: number;
+  percentage: number;
+  passed: boolean;
+  status: string;
+  evaluation_status: string;
+  review_status: string;
+  submitted_at: string | null;
+}
+
 export const teacherResultsApi = {
   testResults: (token: string, test_id: string) =>
-    request<{ stats: TestResultsStats; results: TeacherResultRow[] }>(
+    request<{ stats: TestResultsStats; results: TeacherResultRow[]; enrolled_students?: TestEnrolledStudent[] }>(
       `/api/v1/teacher/tests/${test_id}/results`, undefined, token),
   resultDetail: (token: string, result_id: string) =>
     request<{ result: TeacherResultDetail }>(`/api/v1/teacher/results/${result_id}`, undefined, token),
@@ -614,6 +651,20 @@ export const teacherResultsApi = {
   finalizeResult: (token: string, result_id: string) =>
     request<{ result: { result_id: string; obtained_marks: number; total_marks: number; percentage: number; passed: boolean; review_status: string } }>(
       `/api/v1/teacher/results/${result_id}/finalize`, { method: "POST" }, token),
+  publishResult: (token: string, result_id: string) =>
+    request<{ result: { result_id: string; obtained_marks: number; total_marks: number; percentage: number; passed: boolean; review_status: string } }>(
+      `/api/v1/teacher/results/${result_id}/publish`, { method: "POST" }, token),
+  listStudents: (token: string, classroom_id?: string, search?: string) => {
+    const params = new URLSearchParams();
+    if (classroom_id) params.set("classroom_id", classroom_id);
+    if (search) params.set("search", search);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return request<{ success: boolean; students: TeacherStudentItem[] }>(`/api/v1/teacher/students${qs}`, undefined, token);
+  },
+  getStudent: (token: string, student_id: string) =>
+    request<{ success: boolean; student: TeacherStudentDetail }>(`/api/v1/teacher/students/${student_id}`, undefined, token),
+  getStudentResults: (token: string, student_id: string) =>
+    request<{ success: boolean; results: TeacherStudentResultRow[] }>(`/api/v1/teacher/students/${student_id}/results`, undefined, token),
   classroomPerformance: (token: string, classroom_id: string) =>
     request<{ performance: ClassroomPerformance }>(
       `/api/v1/teacher/classrooms/${classroom_id}/performance`, undefined, token),
@@ -692,22 +743,21 @@ export const api = {
     const form = new FormData();
     form.append("title", title);
 
-    if (file.file) {
-      form.append("file", file.file as Blob, file.name);
-    } else {
-      try {
-        // Modern Expo (WinterCG fetch) requires a standard Blob instance
+    if (Platform.OS === "web") {
+      if (file.file) {
+        form.append("file", file.file as Blob, file.name || "chapter.pdf");
+      } else {
         const fileRes = await fetch(file.uri);
         const blob = await fileRes.blob();
         form.append("file", blob, file.name || "chapter.pdf");
-      } catch {
-        // Fallback for React Native fetch environments
-        form.append("file", {
-          uri: file.uri,
-          name: file.name || "chapter.pdf",
-          type: "application/pdf",
-        } as unknown as Blob);
       }
+    } else {
+      // React Native native FormData expects an object with uri, name, and type
+      form.append("file", {
+        uri: file.uri,
+        name: file.name || "chapter.pdf",
+        type: "application/pdf",
+      } as unknown as Blob);
     }
 
     return request<{ chapter: ChapterView }>(`/api/v1/classrooms/${classroom_id}/chapters`, {
@@ -858,4 +908,9 @@ export function askTutorStream(
   xhr.send(JSON.stringify({ question, ...(chapter_id ? { chapter_id } : {}) }));
   return xhr;
 }
+
+export { default as TabsShell } from "./TabsShell";
+export { default as StudentsTab } from "./StudentsTab";
+export { default as ChaptersTab } from "./ChaptersTab";
+export { default as TeacherResultsTab } from "./TeacherResultsTab";
 

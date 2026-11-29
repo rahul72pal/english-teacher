@@ -17,7 +17,6 @@ logging.getLogger("app").setLevel(logging.INFO)
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.database.mongodb import db
-from app.services.qdrant_service import ensure_payload_indexes
 
 
 @asynccontextmanager
@@ -61,7 +60,6 @@ async def root():
 
 @app.get("/health")
 async def health():
-    ensure_payload_indexes()
     return {
         "success": True,
         "status": "healthy"

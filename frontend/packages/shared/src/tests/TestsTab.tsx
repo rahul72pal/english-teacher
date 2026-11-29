@@ -28,11 +28,16 @@ import TestDetailScreen from "./TestDetailScreen";
 interface TestsTabProps {
   session: Session;
   initialClassroomId?: string | null;
+  onNavigateToResults?: (testId: string) => void;
 }
 
 type FilterStatus = "all" | TestStatus;
 
-export default function TestsTab({ session, initialClassroomId }: TestsTabProps) {
+export default function TestsTab({
+  session,
+  initialClassroomId,
+  onNavigateToResults,
+}: TestsTabProps) {
   const theme = themes.teacher;
 
   const [tests, setTests] = useState<TestItem[]>([]);
@@ -424,14 +429,25 @@ export default function TestsTab({ session, initialClassroomId }: TestsTabProps)
                     <Ionicons name="arrow-forward" size={13} color={theme.accent} style={styles.arrowIcon} />
                   </View>
 
-                  <TouchableOpacity
-                    style={styles.cardDeleteBtn}
-                    hitSlop={HIT_SLOP}
-                    onPress={() => handleDeleteTest(item.id, item.title)}
-                    activeOpacity={0.7}
-                  >
-                    <Ionicons name="trash-outline" size={15} color="#dc2626" />
-                  </TouchableOpacity>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                    {onNavigateToResults && isPublished && (
+                      <TouchableOpacity
+                        onPress={() => onNavigateToResults(item.id)}
+                        style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: theme.accentSoft }}
+                      >
+                        <Text style={{ color: theme.accent, fontSize: 11, fontWeight: "700" }}>Results →</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <TouchableOpacity
+                      style={styles.cardDeleteBtn}
+                      hitSlop={HIT_SLOP}
+                      onPress={() => handleDeleteTest(item.id, item.title)}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="trash-outline" size={15} color="#dc2626" />
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </TouchableOpacity>
             );

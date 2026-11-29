@@ -16,18 +16,20 @@ ALLOWED_CONTENT_TYPES = {"application/pdf"}
 MAX_FILE_BYTES = 20 * 1024 * 1024  # 20 MB
 
 
-def _classroom_owned_by(classroom_id: str, teacher_id: str):
+async def _classroom_owned_by(classroom_id: str, teacher_id: str):
     database = db.get_db()
     if not ObjectId.is_valid(classroom_id):
         return None
-    return database.classrooms.find_one(
+    return await database.classrooms.find_one(
         {"_id": ObjectId(classroom_id), "teacher_id": teacher_id}
     )
 
 
-def _enrollment_active(student_id: str, classroom_id: str):
+async def _enrollment_active(student_id: str, classroom_id: str):
     database = db.get_db()
-    return database.enrollments.find_one(
+    if not ObjectId.is_valid(classroom_id):
+        return None
+    return await database.enrollments.find_one(
         {"classroom_id": classroom_id, "student_id": student_id, "status": "active"}
     )
 

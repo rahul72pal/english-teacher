@@ -1,13 +1,30 @@
-// Tiny synchronous key-value storage built on expo-file-system (works in Expo
-// Go and dev builds, unlike @react-native-async-storage/async-storage which
-// needs a native module). Falls back to localStorage on web.
+// Tiny synchronous key-value storage. Falls back to localStorage on web,
+// or an in-memory store if native file access is unavailable.
 
-import { File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
 
-function fileFor(key: string): File {
-  const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, "_");
-  return new File(Paths.document, `${safeKey}.json`);
+const memoryStore = new Map<string, string>();
+
+function getExpoFs(): { File: any; Paths: { document: any } } | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require("expo-file-system");
+    if (fs && fs.File && fs.Paths && fs.Paths.document) {
+      return fs;
+    }
+  } catch {}
+  return null;
+}
+
+function fileFor(key: string): any {
+  const fs = getExpoFs();
+  if (!fs) return null;
+  try {
+    const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, "_");
+    return new fs.File(fs.Paths.document, `${safeKey}.json`);
+  } catch {
+    return null;
+  }
 }
 
 export function storageGet(key: string): string | null {
@@ -15,46 +32,48 @@ export function storageGet(key: string): string | null {
     try {
       return localStorage.getItem(key);
     } catch {
-      return null;
+      return memoryStore.get(key) ?? null;
     }
   }
   try {
     const file = fileFor(key);
-    return file.exists ? file.textSync() : null;
-  } catch {
-    return null;
-  }
+    if (file && file.exists) {
+      return file.textSync();
+    }
+  } catch {}
+  return memoryStore.get(key) ?? null;
 }
 
 export function storageSet(key: string, value: string): void {
+  memoryStore.set(key, value);
   if (Platform.OS === "web") {
     try {
       localStorage.setItem(key, value);
-    } catch {
-      // ignore
-    }
-    return;
-  }
-  try {
-    fileFor(key).writeSync(value);
-  } catch {
-    // ignore
-  }
-}
-
-export function storageRemove(key: string): void {
-  if (Platform.OS === "web") {
-    try {
-      localStorage.removeItem(key);
-    } catch {
-      // ignore
-    }
+    } catch {}
     return;
   }
   try {
     const file = fileFor(key);
-    if (file.exists) file.delete();
-  } catch {
-    // ignore
+    if (file) {
+      file.writeSync(value);
+    }
+  } catch {}
+}
+
+export function storageRemove(key: string): void {
+  memoryStore.delete(key);
+  if (Platform.OS === "web") {
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+    return;
   }
+  try {
+    const file = fileFor(key);
+    if (file && file.exists) {
+      if (typeof file.delete === "function") {
+        file.delete();
+      }
+    }
+  } catch {}
 }

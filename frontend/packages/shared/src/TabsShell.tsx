@@ -6,6 +6,8 @@ import type { Role, Session } from "./index";
 import { themes } from "./theme";
 import { TabBarVisibilityContext } from "./appChrome";
 import ClassroomsTab from "./ClassroomsTab";
+import ChaptersTab from "./ChaptersTab";
+import StudentsTab from "./StudentsTab";
 import TutorTab from "./TutorTab";
 import ProfileTab from "./ProfileTab";
 import ProgressTab from "./ProgressTab";
@@ -19,7 +21,15 @@ interface TabsShellProps {
   onLogout: () => void;
 }
 
-type TabKey = "classrooms" | "tests" | "results" | "tutor" | "progress" | "profile";
+type TabKey =
+  | "classrooms"
+  | "students"
+  | "results"
+  | "chapters"
+  | "tests"
+  | "tutor"
+  | "progress"
+  | "profile";
 
 interface TabItem {
   key: TabKey;
@@ -32,6 +42,9 @@ export default function TabsShell({ role, session, onLogout }: TabsShellProps) {
   const theme = themes[role];
   const [active, setActive] = useState<TabKey>("classrooms");
   const [testsClassroomId, setTestsClassroomId] = useState<string | null>(null);
+  const [studentsClassroomId, setStudentsClassroomId] = useState<string | null>(null);
+  const [resultsTestId, setResultsTestId] = useState<string | null>(null);
+  const [chaptersClassroomId, setChaptersClassroomId] = useState<string | null>(null);
   const [tabBarHidden, setTabBarHidden] = useState(false);
 
   const tabs: TabItem[] =
@@ -39,27 +52,33 @@ export default function TabsShell({ role, session, onLogout }: TabsShellProps) {
       ? [
           {
             key: "classrooms",
-            label: "Classrooms",
-            activeIcon: "school",
-            inactiveIcon: "school-outline",
+            label: "Dashboard",
+            activeIcon: "grid",
+            inactiveIcon: "grid-outline",
+          },
+          {
+            key: "students",
+            label: "Students",
+            activeIcon: "people",
+            inactiveIcon: "people-outline",
+          },
+          {
+            key: "results",
+            label: "Results",
+            activeIcon: "ribbon",
+            inactiveIcon: "ribbon-outline",
+          },
+          {
+            key: "chapters",
+            label: "Chapters",
+            activeIcon: "book",
+            inactiveIcon: "book-outline",
           },
           {
             key: "tests",
             label: "Tests",
             activeIcon: "document-text",
             inactiveIcon: "document-text-outline",
-          },
-          {
-            key: "results",
-            label: "Results",
-            activeIcon: "clipboard",
-            inactiveIcon: "clipboard-outline",
-          },
-          {
-            key: "tutor",
-            label: "AI Tutor",
-            activeIcon: "chatbubble-ellipses",
-            inactiveIcon: "chatbubble-ellipses-outline",
           },
           {
             key: "profile",
@@ -106,19 +125,61 @@ export default function TabsShell({ role, session, onLogout }: TabsShellProps) {
     setActive("tests");
   };
 
+  const handleNavigateToStudents = (classroomId?: string) => {
+    setStudentsClassroomId(classroomId ?? null);
+    setActive("students");
+  };
+
+  const handleNavigateToResults = (testId?: string) => {
+    setResultsTestId(testId ?? null);
+    setActive("results");
+  };
+
+  const handleNavigateToChapters = (classroomId?: string) => {
+    setChaptersClassroomId(classroomId ?? null);
+    setActive("chapters");
+  };
+
   const screens: Record<TabKey, React.ReactNode> = {
     classrooms: (
       <ClassroomsTab
         role={role}
         session={session}
         onNavigateToTests={handleNavigateToTests}
+        onNavigateToStudents={handleNavigateToStudents}
       />
     ),
+    students: (
+      <StudentsTab
+        session={session}
+        initialClassroomId={studentsClassroomId}
+        onNavigateToResults={handleNavigateToResults}
+        key={`students-${studentsClassroomId ?? "all"}`}
+      />
+    ),
+    results:
+      role === "teacher" ? (
+        <TeacherResultsTab
+          session={session}
+          initialTestId={resultsTestId}
+          key={`results-${resultsTestId ?? "all"}`}
+        />
+      ) : null,
+    chapters:
+      role === "teacher" ? (
+        <ChaptersTab
+          session={session}
+          initialClassroomId={chaptersClassroomId}
+          onNavigateToTests={handleNavigateToTests}
+          key={`chapters-${chaptersClassroomId ?? "all"}`}
+        />
+      ) : null,
     tests:
       role === "teacher" ? (
         <TestsTab
           session={session}
           initialClassroomId={testsClassroomId}
+          onNavigateToResults={handleNavigateToResults}
           key={`tests-${testsClassroomId ?? "all"}`}
         />
       ) : (
@@ -128,7 +189,6 @@ export default function TabsShell({ role, session, onLogout }: TabsShellProps) {
           key={`student-tests-${testsClassroomId ?? "all"}`}
         />
       ),
-    results: role === "teacher" ? <TeacherResultsTab session={session} /> : null,
     tutor: <TutorTab role={role} session={session} />,
     progress: role === "student" ? <ProgressTab session={session} /> : null,
     profile: <ProfileTab role={role} session={session} onLogout={onLogout} />,

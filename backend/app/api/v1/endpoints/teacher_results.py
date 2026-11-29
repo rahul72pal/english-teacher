@@ -76,6 +76,56 @@ async def finalize_result(result_id: str, current_user=Depends(require_roles("te
     return {"success": True, "result": finalized}
 
 
+@router.post("/teacher/results/{result_id}/publish")
+async def publish_result(result_id: str, current_user=Depends(require_roles("teacher"))):
+    database = db.get_db()
+    published = await teacher_result_service.publish_result(database, current_user["id"], result_id)
+    if published is None:
+        raise _bad("Result not found", 404)
+    return {"success": True, "result": published}
+
+
+@router.get("/teacher/students")
+async def list_students(
+    classroom_id: str | None = None,
+    search: str | None = None,
+    current_user=Depends(require_roles("teacher")),
+):
+    database = db.get_db()
+    students = await teacher_result_service.list_teacher_students(
+        database, current_user["id"], classroom_id, search
+    )
+    return {"success": True, "students": students}
+
+
+@router.get("/teacher/students/{student_id}")
+async def get_student(
+    student_id: str,
+    current_user=Depends(require_roles("teacher")),
+):
+    database = db.get_db()
+    detail = await teacher_result_service.get_teacher_student_detail(
+        database, current_user["id"], student_id
+    )
+    if detail is None:
+        raise _bad("Student not found in your classrooms", 404)
+    return {"success": True, "student": detail}
+
+
+@router.get("/teacher/students/{student_id}/results")
+async def get_student_results(
+    student_id: str,
+    current_user=Depends(require_roles("teacher")),
+):
+    database = db.get_db()
+    results = await teacher_result_service.list_teacher_student_results(
+        database, current_user["id"], student_id
+    )
+    if results is None:
+        raise _bad("Student not found in your classrooms", 404)
+    return {"success": True, "results": results}
+
+
 @router.get("/teacher/classrooms/{classroom_id}/performance")
 async def classroom_performance(classroom_id: str, current_user=Depends(require_roles("teacher"))):
     database = db.get_db()
